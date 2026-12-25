@@ -12,31 +12,39 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[ci skip]')"
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           # Disabling shallow clone is needed for correctly determing next release with semantic release
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: 25
+          check-latest: true
           cache: 'maven'
+          problem-matcher: true
 
       - name: Test
         run: mvn -B test
 
+      - name: Set up Node.js for semantic-release
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '^26.13.0'
+          package-manager-cache: false
+
       - name: Semantic release
         id: semantic
-        uses: cycjimmy/semantic-release-action@v6
-        with:
-          semantic_version: 25.0.3
-          extra_plugins: |
-            @semantic-release/changelog@6.0.3
-            @terrestris/maven-semantic-release@3.1.0
-            @semantic-release/git@10.0.1
+        run: >-
+          npx --yes
+          --package=semantic-release@26.0.3
+          --package=@semantic-release/changelog@8.0.0
+          --package=@terrestris/maven-semantic-release@3.1.0
+          --package=@semantic-release/git@12.0.0
+          -- semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
