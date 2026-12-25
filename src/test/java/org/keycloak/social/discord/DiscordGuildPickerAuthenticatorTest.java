@@ -91,9 +91,6 @@ class DiscordGuildPickerAuthenticatorTest {
 
         when(session.identityProviders()).thenReturn(identityProviders);
         when(identityProviders.getByAlias(ALIAS)).thenReturn(idp);
-        when(session.vault()).thenReturn(vault);
-        when(vault.getStringSecret(BOT_TOKEN)).thenReturn(vaultSecret);
-        when(vaultSecret.get()).thenReturn(Optional.of(BOT_TOKEN));
 
         when(authSession.getRealm()).thenReturn(realm);
         when(authSession.getAuthNote(anyString())).thenAnswer(i -> authNotes.get(i.<String>getArgument(0)));
@@ -175,6 +172,68 @@ class DiscordGuildPickerAuthenticatorTest {
         authenticator.authenticate(context);
 
         verify(context).failure(AuthenticationFlowError.INTERNAL_ERROR);
+    }
+
+    private void configureVaultReference() {
+        String reference = "${vault.discord_bot_token}";
+        idp.getConfig().put(DiscordIdentityProviderConfig.BOT_TOKEN, reference);
+        when(session.vault()).thenReturn(vault);
+        when(vault.getStringSecret(reference)).thenReturn(vaultSecret);
+    }
+
+    private void verifyUnavailable() {
+        authenticator.authenticate(context);
+        verify(context).failure(AuthenticationFlowError.INTERNAL_ERROR);
+        verify(context, never()).success();
+        verify(authSession, never()).setUserSessionNote(anyString(), anyString());
+        discord.verifyNoInteractions();
+    }
+
+    @Test
+    void inlineTokenDoesNotNeedVault() throws Exception {
+        givenGuilds(guilds(GUILD_A), guilds(GUILD_A));
+        authenticator.authenticate(context);
+        verifySelected(GUILD_A);
+        verify(session, never()).vault();
+    }
+
+    @Test
+    void resolvedVaultTokenIsUsedAndClosed() throws Exception {
+        configureVaultReference();
+        when(vaultSecret.get()).thenReturn(Optional.of(BOT_TOKEN));
+        givenGuilds(guilds(GUILD_A), guilds(GUILD_A));
+        authenticator.authenticate(context);
+        verifySelected(GUILD_A);
+        verify(vaultSecret).close();
+    }
+
+    @Test
+    void missingVaultValueStopsPicker() throws Exception {
+        configureVaultReference();
+        when(vaultSecret.get()).thenReturn(Optional.empty());
+        verifyUnavailable();
+        verify(vaultSecret).close();
+    }
+
+    @Test
+    void unchangedVaultReferenceStopsPicker() {
+        configureVaultReference();
+        when(vaultSecret.get()).thenReturn(Optional.of("${vault.discord_bot_token}"));
+        verifyUnavailable();
+    }
+
+    @Test
+    void blankVaultValueStopsPicker() {
+        configureVaultReference();
+        when(vaultSecret.get()).thenReturn(Optional.of("  "));
+        verifyUnavailable();
+    }
+
+    @Test
+    void vaultErrorStopsPicker() {
+        configureVaultReference();
+        when(vault.getStringSecret(anyString())).thenThrow(new IllegalStateException("synthetic-vault-error"));
+        verifyUnavailable();
     }
 
     @Test

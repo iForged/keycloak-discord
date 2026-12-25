@@ -138,21 +138,13 @@ public class ClaimToGroupMapper extends AbstractClaimMapper {
         List<String> newGroupsList = getClaimValue(context, groupClaimName);
 
         if (newGroupsList.isEmpty() && !clearRolesIfNone) {
-            logger.debugf("Realm [%s], IdP [%s]: no group claim (claim name: [%s]) for user [%s], ignoring...",
-                    realm.getName(), mapperModel.getIdentityProviderAlias(), groupClaimName, user.getUsername());
+            logger.debug("Skipping group synchronization for empty claim");
             return;
         }
-
-        logger.debugf("Realm [%s], IdP [%s]: starting mapping groups for user [%s]",
-                realm.getName(), mapperModel.getIdentityProviderAlias(), user.getUsername());
 
         Set<GroupModel> currentGroups = user.getGroupsStream()
                 .filter(g -> isEmpty(containsText) || g.getName().contains(containsText))
                 .collect(Collectors.toSet());
-
-        logger.debugf("Realm [%s], IdP [%s]: current groups for user [%s]: %s",
-                realm.getName(), mapperModel.getIdentityProviderAlias(), user.getUsername(),
-                currentGroups.stream().map(GroupModel::getName).collect(Collectors.joining(",")));
 
         Set<String> newGroupEntries = newGroupsList.stream()
                 .filter(entry -> {
@@ -164,17 +156,12 @@ public class ClaimToGroupMapper extends AbstractClaimMapper {
 
         Set<GroupModel> newGroups = getNewGroups(realm, newGroupEntries, createGroups);
 
-        logger.debugf("Realm [%s], IdP [%s]: new groups for user [%s]: %s",
-                realm.getName(), mapperModel.getIdentityProviderAlias(), user.getUsername(),
-                newGroups.stream().map(GroupModel::getName).collect(Collectors.joining(",")));
-
         for (GroupModel group : getGroupsToBeRemoved(currentGroups, newGroups))
             user.leaveGroup(group);
         for (GroupModel group : getGroupsToBeAdded(currentGroups, newGroups))
             user.joinGroup(group);
 
-        logger.debugf("Realm [%s], IdP [%s]: finishing mapping groups for user [%s]",
-                realm.getName(), mapperModel.getIdentityProviderAlias(), user.getUsername());
+        logger.debugf("Group synchronization complete (%d target groups)", newGroups.size());
     }
 
     private Set<GroupModel> getNewGroups(RealmModel realm, Set<String> newGroupEntries, boolean createGroups) {
@@ -188,8 +175,7 @@ public class ClaimToGroupMapper extends AbstractClaimMapper {
 
             GroupModel group = getGroupByName(realm, groupName);
             if (group == null && createGroups) {
-                logger.debugf("Realm [%s]: creating group [%s] with discord-role-id [%s]",
-                        realm.getName(), groupName, roleId);
+                logger.debug("Creating mapped group");
                 group = realm.createGroup(groupName);
             }
             if (group != null) {

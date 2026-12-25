@@ -80,8 +80,6 @@ public class DiscordIdentityProvider
     }
 
     protected BrokeredIdentityContext extractIdentityFromProfile(EventBuilder event, JsonNode profile) {
-        log.info("extractIdentityFromProfile called");
-
         BrokeredIdentityContext user = new BrokeredIdentityContext(getJsonProperty(profile, "id"), getConfig());
 
         String username = getJsonProperty(profile, "username");
@@ -107,8 +105,6 @@ public class DiscordIdentityProvider
 
         AbstractJsonUserAttributeMapper.storeUserProfileForMapper(user, profile, getConfig().getAlias());
 
-        log.info("User created: username=" + user.getUsername() + ", email=" + user.getEmail());
-
         return user;
     }
 
@@ -123,8 +119,6 @@ public class DiscordIdentityProvider
         if (profile instanceof ObjectNode objectNode) {
             objectNode.put("picture", pictureUrl);
         }
-
-        log.info("User picture set: " + pictureUrl);
     }
 
     /**
@@ -142,8 +136,6 @@ public class DiscordIdentityProvider
     }
 
     protected BrokeredIdentityContext doGetFederatedIdentity(String accessToken) {
-        log.info("doGetFederatedIdentity started");
-
         JsonNode profile;
 
         try {
@@ -169,7 +161,6 @@ public class DiscordIdentityProvider
 
         if (getConfig().hasDiscordRoleMapping()) {
             Map<String, Map<String, String>> mappedRoles = getConfig().getDiscordRoleMappingAsMap();
-            log.info("Discord role mapping: " + mappedRoles);
 
             if (mappedRoles.size() > 5) {
                 log.warnf("Role mapping contains %d guilds — this causes %d sequential HTTP requests to Discord API. " +
@@ -184,8 +175,6 @@ public class DiscordIdentityProvider
                             .header("Authorization", "Bearer " + accessToken)
                             .asJson();
 
-                    log.info("Guild member response: " + guildMember.toPrettyString());
-
                     if (!guildMember.has("joined_at")) {
                         continue;
                     }
@@ -195,24 +184,21 @@ public class DiscordIdentityProvider
                     if (rolesNode != null && rolesNode.isArray()) {
                         for (JsonNode role : rolesNode) {
                             String roleId = role.asText();
-                            log.info("Found roleId: " + roleId);
 
                             if (guildMap.containsKey(roleId)) {
                                 String group = guildMap.get(roleId);
-                                log.info("Mapped role " + roleId + " to group " + group);
                                 groups.add(group + ":" + roleId);
                             }
                         }
                     }
                 } catch (Exception e) {
-                    log.error("Failed to process guild " + guildId, e);
+                    log.errorf("Could not process Discord guild membership (%s)", e.getClass().getSimpleName());
                 }
             }
         }
 
         if (profile instanceof ObjectNode objectNode) {
             objectNode.set("discord-groups", groups);
-            log.info("Final discord-groups: " + groups.toPrettyString());
         }
 
         return extractIdentityFromProfile(null, profile);
@@ -234,7 +220,7 @@ public class DiscordIdentityProvider
                         .param("after", after)
                         .asJson();
                 if (page == null || !page.isArray()) {
-                    throw new IdentityBrokerException("Unexpected guild list response from Discord: " + page);
+                    throw new IdentityBrokerException("Unexpected guild list response from Discord.");
                 }
                 page.forEach(guilds::add);
                 if (page.size() < GUILDS_PAGE_SIZE) {
@@ -258,7 +244,6 @@ public class DiscordIdentityProvider
             scopes += " " + ROLES_SCOPE;
         }
 
-        log.info("Using scopes: " + scopes);
         return scopes;
     }
 }

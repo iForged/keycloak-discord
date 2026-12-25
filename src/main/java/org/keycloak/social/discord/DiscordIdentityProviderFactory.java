@@ -85,7 +85,8 @@ public class DiscordIdentityProviderFactory extends AbstractIdentityProviderFact
                 .secret(true)
                 .label("Bot token")
                 .helpText("Token of the Discord bot. The 'Discord Guild Picker' authenticator uses it to read the guilds the bot has joined. " +
-                        "Supports vault references, e.g. ${vault.discord_bot_token}. Also adds the 'guilds' scope.")
+                        "Prefer a Vault reference such as ${vault.discord_bot_token}. Inline tokens may be visible " +
+                        "in provider settings and realm exports. Setting this adds the 'guilds' scope.")
                 .add()
                 .build());
 

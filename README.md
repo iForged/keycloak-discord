@@ -1,78 +1,89 @@
 # keycloak-discord
 
-Keycloak Social Login extension for Discord (OAuth2 Identity Provider).
+Sign in to Keycloak with Discord using OAuth 2.0. This project is a maintained
+fork of [wadahiro/keycloak-discord](https://github.com/wadahiro/keycloak-discord).
 
-**This is an actively maintained fork** of the original repository  
-https://github.com/wadahiro/keycloak-discord  
-which has not been updated since November 2024 and has lost relevance for newer Keycloak versions (especially 26.0.5+).
-
-Main improvements in this fork:
-- Full compatibility with Keycloak up to version 26.8+
-- Support for `prompt` parameter (e.g. `prompt=none` for better repeated login UX)
-- Java 21 support
-- Clean code, updated dependencies, CI/CD with GitHub Actions
+- Built for Java 21 and Keycloak 26.8.4.
+- Supports `prompt=none` for returning Discord users.
+- Can restrict sign-in to members of selected Discord servers and map Discord roles to Keycloak groups.
 
 ## Install
 
-Download `keycloak-discord-<version>.jar` from [Releases page](https://github.com/iForged/keycloak-discord/releases).
-Then deploy it into `$KEYCLOAK_HOME/providers` directory.
+Download the JAR and its matching `.jar.sigstore.json` file from the same
+[GitHub release](https://github.com/iForged/keycloak-discord/releases).
+GitHub Actions signs each new release automatically. You can verify the JAR
+with [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
+
+### Verify the JAR
+
+Open Bash in the download directory and replace `v1.4.1` with the exact release tag.
+For a release published manually on GitHub, set `REF="refs/tags/$TAG"` instead.
+
+```bash
+TAG=v1.4.1
+REF=refs/heads/master
+JAR="keycloak-discord-${TAG#v}.jar"
+
+cosign verify-blob "$JAR" \
+  --bundle "$JAR.sigstore.json" \
+  --certificate-identity "https://github.com/iForged/keycloak-discord/.github/workflows/upload-jar.yml@$REF" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+When Cosign prints `Verified OK`, copy only the JAR to `$KEYCLOAK_HOME/providers`.
+If verification fails, stop and check the release tag and downloaded files.
+Older releases may lack a signature bundle.
 
 ## Setup
-Discord Developer Portal
-```
-1. Go to https://discord.com/developers/applications
-2. Create a new application
-3. In OAuth2 → General → Add redirect URI:
-4. https://your-keycloak/auth/realms/your-realm/broker/discord/endpoint
-5. Copy Client ID and Client Secret
-```
-Keycloak Admin Console
-```
-1. Go to your realm → Identity Providers → Add provider → Discord
-2. Fill in Client ID and Client Secret
-3. (Optional) Enter Guild ID(s) (comma-separated) to restrict access only to members of specific Discord servers
-4. (Optional) Set Prompt parameter (e.g. none to skip consent screen on repeated logins)
-5. Save and test the login button
-```
-Note: You don't need to setup the theme in `master` realm from v0.3.0.
+
+1. In the Keycloak Admin Console, open your realm and go to **Identity providers → Add provider → Discord**. Copy the redirect URI shown by Keycloak.
+2. In the [Discord Developer Portal](https://discord.com/developers/applications), create or select an application. Under **OAuth2**, add the redirect URI and save it.
+3. Enter the application's **Client ID** and **Client Secret** in Keycloak.
+4. To restrict sign-in, enter a comma-separated list of guild IDs. Users must belong to at least one of those servers.
+5. Optionally enable **Skip Discord prompt** for returning users. Save the provider and test sign-in.
+
+Since v0.3.0, the `master` realm requires no additional theme setup.
 
 ## Guild Picker
 
-The "Discord Guild Picker" authenticator lets the user select an active guild after a Discord login.
-The choices are the guilds that both the user and your bot have joined.
-The selection is stored in the user session notes `discord.guild.id` and `discord.guild.name`.
+Discord Guild Picker lets users choose an active server after signing in.
+It lists servers that both the user and your Discord bot have joined.
 
-- One guild available: it is selected without a prompt.
-- No guild available: login continues without a selection. If "Guild required" is on, login fails.
-- More guilds available: the user selects one. If "Guild required" is off, the user can skip.
+| Shared servers | Guild required off | Guild required on |
+| --- | --- | --- |
+| None | Continue without a selection | Deny sign-in |
+| One | Select automatically | Select automatically |
+| Multiple | Choose a server or skip | Choose a server |
 
-Setup:
-```
-1. Discord Developer Portal → your application → Bot: copy the bot token. Add the bot to your guilds.
-2. Keycloak → Identity Providers → Discord: set "Bot token".
-   This also adds the 'guilds' scope.
-3. Authentication → Create flow (e.g. "discord post login").
-   Add the step "Discord Guild Picker" and set it to Required.
-   Optional: open its settings and turn on "Guild required".
-4. Identity Providers → Discord → Advanced settings: set "Post login flow" to this flow.
-5. Client scopes (or a client) → Mappers → By configuration → User Session Note:
-   User Session Note = discord.guild.id, Token Claim Name = discord_guild_id.
-   Do the same for discord.guild.name if necessary.
-```
+### Configure Guild Picker
 
-Keycloak does not mask the bot token in the identity provider settings or in realm exports.
-Use a vault reference, e.g. `${vault.discord_bot_token}`, instead of the plain token.
+1. Add your Discord bot to the servers you want to make available.
+2. In **Identity providers → Discord**, configure **Bot token**. This adds the `guilds` scope to the default scopes.
+3. In **Authentication**, create a flow and add **Discord Guild Picker** as a **Required** step. Enable **Guild required** in the step settings if users must select a server.
+4. In the Discord provider's advanced settings, set **Post login flow** to the new flow.
+5. To include the selection in client tokens, add a **User Session Note** mapper for each value you need.
+
+| User session note | Example token claim |
+| --- | --- |
+| `discord.guild.id` | `discord_guild_id` |
+| `discord.guild.name` | `discord_guild_name` |
+
+**Bot token storage.** If you use [Keycloak Vault](https://www.keycloak.org/server/vault),
+enter a reference such as `${vault.discord_bot_token}`. If the reference cannot be resolved,
+Guild Picker stops with a configuration error. You can also enter the token directly.
+In that case, restrict access to provider settings and realm exports because they may
+contain the token. Leave the field empty if you do not use Guild Picker.
 
 ### Custom themes
 
-The guild picker uses the login page `discord-select-guild.ftl` with these attributes:
+The login template `discord-select-guild.ftl` receives two attributes.
 
-- `guilds`: a list of `{ id, name, icon }`. `icon` is a Discord CDN URL. It is present only if the guild has an icon.
-- `guildRequired`: a boolean.
+- `guilds` contains a list of objects with `id`, `name` and an optional `icon` URL.
+- `guildRequired` indicates whether the user must select a server.
 
 The form posts `guild=<id>`. If `guildRequired` is false, the form can post `skip=true` to continue without a guild.
 
-### Login without email
+## Login without email
 
 By default, the provider requests the scopes `identify email`, and adds `guilds` and `guilds.members.read` when necessary.
 The "Scopes" setting of the identity provider replaces these scopes completely.
@@ -82,15 +93,12 @@ Then, in Realm settings → User profile, make `email`, `firstName` and `lastNam
 Discord does not supply names, so without this step Keycloak asks the user to complete the profile at the first login.
 
 ## Docker Deployment (Recommended)
-```
-FROM curlimages/curl:8.11.1 AS download
 
-# Replace <version> with actual version, e.g. 1.1.0
-RUN mkdir -p ~/download && \
-    curl -L -o ~/download/keycloak-discord-<version>.jar \
-    https://github.com/iForged/keycloak-discord/releases/download/<version>/keycloak-discord-<version>.jar
+[Verify the JAR](#verify-the-jar), then copy it into the Docker build context as
+`keycloak-discord.jar`.
 
-FROM quay.io/keycloak/keycloak:26.8.2
+```dockerfile
+FROM quay.io/keycloak/keycloak:26.8.4
 
 USER root
 
@@ -100,9 +108,7 @@ USER root
 
 USER 1000
 
-# Copy the provider JAR from the download stage
-COPY --from=download /home/curl_user/download/keycloak-discord.jar \
-     /opt/keycloak/providers/keycloak-discord.jar
+COPY --chown=1000:0 keycloak-discord.jar /opt/keycloak/providers/keycloak-discord.jar
 
 # Build optimized image with the provider
 RUN /opt/keycloak/bin/kc.sh build
@@ -111,28 +117,19 @@ RUN /opt/keycloak/bin/kc.sh build
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
 CMD ["start", "--optimized"]
 ```
-Tips:
-- Replace `<version>` with real tag (e.g. `1.1.0`)
-- Use `--optimized` in CMD for production (faster startup)
-- Mount your own `conf/keycloak.conf` or use environment variables for configuration
 
+Mount your own `conf/keycloak.conf` or use environment variables for configuration.
 
-## Source Build
+## Build from source
 
-Clone this repository and run `mvn package`.
-You can see `keycloak-discord-<version>.jar` under `target` directory.
-
+Clone this repository and run `mvn package` from the project root.
+Maven writes the JAR to `target/keycloak-discord-<version>.jar`.
 
 ## Licence
 
 [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
+## Credits
 
-## Original Author
-
-- [Hiroyuki Wada](https://github.com/wadahiro)
-
-## Fork Author
-- Fork maintained by [iForged](https://github.com/iForged)
-
-
+[Hiroyuki Wada](https://github.com/wadahiro) created the original extension.
+[iForged](https://github.com/iForged) maintains this fork.

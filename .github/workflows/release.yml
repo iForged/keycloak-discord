@@ -8,13 +8,17 @@ on:
 jobs:
   build:
     name: Build and release
+    permissions:
+      contents: write
+    outputs:
+      tag_name: ${{ steps.semantic.outputs.tag_name }}
     runs-on: ubuntu-latest
     if: "!contains(github.event.head_commit.message, '[ci skip]')"
     steps:
       - name: Checkout sources
         uses: actions/checkout@v7.0.1
         with:
-          # Disabling shallow clone is needed for correctly determing next release with semantic release
+          # semantic-release needs the full commit and tag history.
           fetch-depth: 0
           persist-credentials: false
 
@@ -38,13 +42,42 @@ jobs:
 
       - name: Semantic release
         id: semantic
-        run: >-
-          npx --yes
-          --package=semantic-release@26.0.3
-          --package=@semantic-release/changelog@8.0.0
-          --package=@terrestris/maven-semantic-release@3.1.0
-          --package=@semantic-release/git@12.0.0
-          -- semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          before=$(mktemp)
+          trap 'rm -f "$before"' EXIT
+          git tag --list | sort > "$before"
 
+          npx --yes \
+            --package=semantic-release@26.0.3 \
+            --package=@semantic-release/changelog@8.0.0 \
+            --package=@terrestris/maven-semantic-release@3.1.0 \
+            --package=@semantic-release/git@12.0.0 \
+            -- semantic-release
+
+          # The CLI creates a local tag only when it publishes a release.
+          # The release plugin can move HEAD by committing the updated POM.
+          tag=$(git tag --points-at HEAD | sort | comm -13 "$before" -)
+          if [[ -z "$tag" ]]; then
+            echo "No new release tag. Skipping JAR publication."
+            exit 0
+          fi
+          if [[ ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Expected exactly one new version tag on the release commit."
+            exit 1
+          fi
+          echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+
+  publish-jar:
+    needs: build
+    if: needs.build.outputs.tag_name != ''
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/upload-jar.yml
+    with:
+      tag_name: ${{ needs.build.outputs.tag_name }}

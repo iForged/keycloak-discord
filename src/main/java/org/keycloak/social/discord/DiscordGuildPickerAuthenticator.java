@@ -75,9 +75,16 @@ public class DiscordGuildPickerAuthenticator implements Authenticator {
             return;
         }
 
+        String botToken = resolveSecret(context.getSession(), config.getBotToken());
+        if (botToken == null) {
+            log.error("Discord guild picker: bot token unavailable. Check the provider and Vault configuration.");
+            context.failure(AuthenticationFlowError.INTERNAL_ERROR);
+            return;
+        }
+
         List<Guild> candidates = candidates(
                 DiscordIdentityProvider.fetchGuilds(context.getSession(), "Bearer " + userToken.getData()),
-                DiscordIdentityProvider.fetchGuilds(context.getSession(), "Bot " + resolveSecret(context.getSession(), config.getBotToken())));
+                DiscordIdentityProvider.fetchGuilds(context.getSession(), "Bot " + botToken));
 
         switch (candidates.size()) {
             case 0 -> {
@@ -167,8 +174,17 @@ public class DiscordGuildPickerAuthenticator implements Authenticator {
     }
 
     private static String resolveSecret(KeycloakSession session, String value) {
+        // Preserve inline tokens, including deployments without a Vault provider.
+        if (!value.stripLeading().startsWith("${")) {
+            return value;
+        }
         try (VaultStringSecret secret = session.vault().getStringSecret(value)) {
-            return secret.get().orElse(value);
+            return secret.get()
+                    .filter(token -> !token.isBlank() && !token.stripLeading().startsWith("${"))
+                    .orElse(null);
+        } catch (RuntimeException unavailable) {
+            // Keep the secret and provider-specific error details out of the log.
+            return null;
         }
     }
 
