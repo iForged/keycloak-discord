@@ -1,3 +1,9 @@
+## [1.4.1](https://github.com/iForged/keycloak-discord/compare/v1.4.0...v1.4.1) (2026-12-25)
+
+### Bug Fixes
+
+* protect Discord profile data and sign release JARs with Sigstore ([7bcac9e](https://github.com/iForged/keycloak-discord/commit/7bcac9e1e778df4fcb9079c173232f1cb3ca1c0a))
+
 # [1.4.0](https://github.com/iForged/keycloak-discord/compare/v1.3.1...v1.4.0) (2026-12-01)
 
 
